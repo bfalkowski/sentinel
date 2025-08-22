@@ -16,7 +16,7 @@ except ImportError:
 
 # Try to import real MCP client
 try:
-    from .mcp_client import MCPClient
+    from ..integrations.mcp_client import MCPClient
     REAL_MCP_AVAILABLE = True
 except ImportError:
     REAL_MCP_AVAILABLE = False
@@ -35,6 +35,9 @@ class PlaywrightAgent:
     """Agent for web testing using Playwright"""
     
     def __init__(self, backend: Literal["direct", "mcp"] = "direct", workdir: str = "reports"):
+        # Normalize backend aliases
+        if backend.lower().strip() in {"playwright", "py-playwright"}:
+            backend = "direct"
         self.backend = backend
         self.workdir = Path(workdir)
     
@@ -49,7 +52,7 @@ class PlaywrightAgent:
                 ok=False,
                 observed="",
                 screenshot_path=None,
-                note=f"Unknown backend: {self.backend}"
+                note=f"Unknown backend: {self.backend}. Supported backends: direct, mcp"
             )
     
     async def run_comprehensive_test(self, rubric_path: str, run_id: str = "run") -> Dict[str, WebCheckResult]:
@@ -120,62 +123,35 @@ class PlaywrightAgent:
             )
     
     async def _check_h1_text_real_mcp(self, url: str, selectors: Dict, expected: str, run_id: str) -> WebCheckResult:
-        """Real MCP backend implementation"""
+        """Real MCP backend implementation using enhanced MCP client"""
         try:
-            # Create and connect to MCP client
-            mcp_client = MCPClient()
-            connected = await mcp_client.connect()
+            # Create reports directory
+            screenshot_dir = self.workdir / run_id
+            screenshot_dir.mkdir(parents=True, exist_ok=True)
+            shot_path = screenshot_dir / "h1.png"
             
-            if not connected:
-                return WebCheckResult(
-                    ok=False,
-                    observed="",
-                    screenshot_path=None,
-                    note="Failed to connect to MCP server"
-                )
-            
-            try:
-                # Get H1 text via MCP
+            # Use async context manager for MCP client
+            async with MCPClient() as mcp:
+                # Navigate to URL
+                await mcp.call("navigate", {"url": url})
+                
+                # Get text content
                 selector = selectors.get("h1", "h1")
-                result = await mcp_client.check_h1_text(url, selector, expected)
+                text_resp = await mcp.call("get_text", {"selector": selector})
+                observed = mcp.extract_text(text_resp).strip()
                 
-                if not result.success:
-                    return WebCheckResult(
-                        ok=False,
-                        observed="",
-                        screenshot_path=None,
-                        note=f"MCP tool call failed: {result.error}"
-                    )
+                # Take screenshot
+                await mcp.call("screenshot", {"path": str(shot_path)})
                 
-                observed = result.data.get("text", "")
-                ok = observed == expected.strip()
-                
-                # Take screenshot via MCP
-                screenshot_result = await mcp_client.take_screenshot(url, selector)
-                screenshot_path = None
-                
-                if screenshot_result.success:
-                    # Save screenshot data to file
-                    screenshot_dir = self.workdir / run_id
-                    screenshot_dir.mkdir(parents=True, exist_ok=True)
-                    screenshot_path = str(screenshot_dir / f"mcp_real_{run_id}.png")
-                    
-                    # Save the screenshot data (assuming it's base64 encoded)
-                    screenshot_data = screenshot_result.data.get("screenshot", "")
-                    if screenshot_data:
-                        import base64
-                        with open(screenshot_path, 'wb') as f:
-                            f.write(base64.b64decode(screenshot_data))
+                # Check if text matches expected
+                ok = (observed == expected.strip())
                 
                 return WebCheckResult(
                     ok=ok,
                     observed=observed,
-                    screenshot_path=screenshot_path,
+                    screenshot_path=str(shot_path) if shot_path.exists() else None,
                     note="Real MCP backend completed successfully"
                 )
-                
-            finally:
-                await mcp_client.disconnect()
                 
         except Exception as e:
             return WebCheckResult(
@@ -350,35 +326,21 @@ class PlaywrightAgent:
             )}
     
     async def _run_comprehensive_test_real_mcp(self, rubric_path: str, run_id: str) -> Dict[str, WebCheckResult]:
-        """Real MCP backend comprehensive test implementation"""
+        """Real MCP backend comprehensive test implementation using enhanced MCP client"""
         try:
             from ..rubric import WebRubric
             rubric = WebRubric.from_yaml(rubric_path)
             
-            # Create and connect to MCP client
-            mcp_client = MCPClient()
-            connected = await mcp_client.connect()
-            
-            if not connected:
-                return {"error": WebCheckResult(
-                    ok=False,
-                    observed="",
-                    screenshot_path=None,
-                    note="Failed to connect to MCP server"
-                )}
-            
-            try:
+            # Use async context manager for MCP client
+            async with MCPClient() as mcp:
                 results = {}
                 
                 # Run each rule via MCP
                 for rule in rubric.rules:
-                    result = await self._evaluate_rule_real_mcp(mcp_client, rule, rubric.selectors, run_id, rubric.url)
+                    result = await self._evaluate_rule_real_mcp(mcp, rule, rubric.selectors, run_id, rubric.url)
                     results[rule.id] = result
                 
                 return results
-                
-            finally:
-                await mcp_client.disconnect()
                 
         except Exception as e:
             return {"error": WebCheckResult(
@@ -388,62 +350,57 @@ class PlaywrightAgent:
                 note=f"Real MCP comprehensive test error: {str(e)}"
             )}
     
-    async def _evaluate_rule_real_mcp(self, mcp_client: MCPClient, rule, selectors: Dict, run_id: str, url: str) -> WebCheckResult:
-        """Evaluate a single rule using real MCP"""
+    async def _evaluate_rule_real_mcp(self, mcp: MCPClient, rule, selectors: Dict, run_id: str, url: str) -> WebCheckResult:
+        """Evaluate a single rule using real MCP with enhanced client"""
         try:
+            # Create reports directory
+            screenshot_dir = self.workdir / run_id
+            screenshot_dir.mkdir(parents=True, exist_ok=True)
+            shot_path = screenshot_dir / f"mcp_real_{rule.id}_{run_id}.png"
+            
+            # Navigate to URL first
+            await mcp.call("navigate", {"url": url})
+            
             if rule.id == "h1_text_matches":
                 selector = selectors.get("h1", "h1")
-                result = await mcp_client.check_h1_text(url, selector, rule.expect)
-                observed = result.data.get("text", "") if result.success else ""
+                text_resp = await mcp.call("get_text", {"selector": selector})
+                observed = mcp.extract_text(text_resp).strip()
                 ok = observed == rule.expect.strip()
                 
             elif rule.id == "title_matches":
-                result = await mcp_client.get_page_title(url)
-                observed = result.data.get("title", "") if result.success else ""
+                title_resp = await mcp.call("get_title", {"url": url})
+                observed = mcp.extract_text(title_resp).strip()
                 ok = observed == rule.expect.strip()
                 
             elif rule.id == "body_contains_text":
                 selector = selectors.get("body_text", "body")
-                result = await mcp_client.check_h1_text(url, selector, rule.expect)  # Reuse text method
-                observed = result.data.get("text", "") if result.success else ""
+                text_resp = await mcp.call("get_text", {"selector": selector})
+                observed = mcp.extract_text(text_resp).strip()
                 ok = rule.expect.strip() in observed
                 
             elif rule.id == "paragraph_exists":
                 selector = selectors.get("paragraph", "p")
-                result = await mcp_client.check_element_exists(url, selector)
-                observed = str(result.data.get("exists", False)).lower()
-                ok = observed == rule.expect.lower()
+                exists_resp = await mcp.call("element_exists", {"selector": selector})
+                observed = mcp.extract_text(exists_resp).lower()
+                ok = observed in ['true', '1', 'yes']
                 
             elif rule.id == "link_exists":
                 selector = selectors.get("link", "a")
-                result = await mcp_client.check_element_exists(url, selector)
-                observed = str(result.data.get("exists", False)).lower()
-                ok = observed == rule.expect.lower()
+                exists_resp = await mcp.call("element_exists", {"selector": selector})
+                observed = mcp.extract_text(exists_resp).lower()
+                ok = observed in ['true', '1', 'yes']
                 
             else:
                 observed = "Unknown rule type"
                 ok = False
             
-            # Take screenshot via MCP
-            screenshot_result = await mcp_client.take_screenshot(url, "body")
-            screenshot_path = None
-            
-            if screenshot_result.success:
-                screenshot_dir = self.workdir / run_id
-                screenshot_dir.mkdir(parents=True, exist_ok=True)
-                screenshot_path = str(screenshot_dir / f"mcp_real_{rule.id}_{run_id}.png")
-                
-                # Save the screenshot data
-                screenshot_data = screenshot_result.data.get("screenshot", "")
-                if screenshot_data:
-                    import base64
-                    with open(screenshot_path, 'wb') as f:
-                        f.write(base64.b64decode(screenshot_data))
+            # Take screenshot
+            await mcp.call("screenshot", {"path": str(shot_path)})
             
             return WebCheckResult(
                 ok=ok,
                 observed=observed,
-                screenshot_path=screenshot_path,
+                screenshot_path=str(shot_path) if shot_path.exists() else None,
                 note=f"Real MCP: {rule.id} evaluated"
             )
             

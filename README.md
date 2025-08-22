@@ -44,7 +44,7 @@ A Python-based Cassandra orchestration tool for managing agents and tasks, with 
 - **Evaluation rubrics** - YAML-based test criteria
 - **Rich CLI output** - Beautiful terminal interface
 - **Comprehensive testing** - Full test coverage
-- **Multiple backends** - Direct Playwright and MCP support (planned)
+- **Multiple backends** - Direct Playwright and MCP support (fully implemented)
 
 ## CLI Commands
 
@@ -70,4 +70,138 @@ python sentinel.py comprehensive rubrics/comprehensive-test.yaml --backend mcp -
 
 # Test MCP backend functionality
 python sentinel.py webtest rubrics/example-h1.yaml --backend mcp
+```
+
+## Using the MCP Backend
+
+The MCP (Model Context Protocol) backend provides real browser automation through a Playwright MCP server.
+
+### Prerequisites
+
+1. **Node.js and npm** (for running the MCP server)
+2. **Python 3.11+** (for MCP SDK compatibility)
+3. **MCP dependencies**: `pip install mcp pydantic`
+
+### Setup
+
+1. **Install Node.js dependencies:**
+   ```bash
+   npm install -g @playwright/mcp
+   ```
+
+2. **Verify MCP server availability:**
+   ```bash
+   npx @playwright/mcp --version
+   ```
+
+3. **Configure MCP settings** in `mcp.config.json`:
+   ```json
+   {
+     "mcpServers": {
+       "playwright": {
+         "command": "npx",
+         "args": ["@playwright/mcp", "--headless", "--output-dir", "./reports/mcp"],
+         "env": {"BROWSER_HEADLESS": "true"},
+         "autoStart": true
+       }
+     }
+   }
+   ```
+
+### Usage
+
+#### Option 1: Auto-start (Recommended)
+The MCP server will automatically start when you use `--backend mcp`:
+
+```bash
+# Simple test with auto-start
+python sentinel.py webtest rubrics/example-h1.yaml --backend mcp --run-id auto-mcp
+
+# Comprehensive test with auto-start
+python sentinel.py comprehensive rubrics/comprehensive-test.yaml --backend mcp --run-id auto-comprehensive
+```
+
+#### Option 2: Manual server management
+Start the MCP server in one terminal:
+```bash
+npx @playwright/mcp --headless --output-dir ./reports/mcp
+```
+
+Then run Sentinel in another terminal:
+```bash
+python sentinel.py webtest rubrics/example-h1.yaml --backend mcp --run-id manual-mcp
+```
+
+### Features
+
+- **Auto-start capability** - Server starts automatically when needed
+- **Intelligent tool mapping** - Automatically maps logical tool names to actual MCP server tools
+- **Fuzzy matching** - Suggests similar tool names if exact matches aren't found
+- **Robust error handling** - Clear error messages with available tool suggestions
+- **Async context management** - Proper cleanup and resource management
+- **Real browser automation** - Actual web page interaction and screenshot capture
+
+### Troubleshooting
+
+#### Common Issues
+
+1. **"MCP SDK not available"**
+   ```bash
+   pip install mcp pydantic
+   ```
+
+2. **"Tool not found" errors**
+   - Check `mcp.config.json` tool mappings
+   - Verify MCP server is running: `ps aux | grep "@playwright/mcp"`
+   - Check available tools: The error message will list all available tools
+
+3. **Connection failures**
+   - Ensure Node.js is installed: `node --version`
+   - Verify MCP server package: `npx @playwright/mcp --version`
+   - Check port conflicts in `mcp.config.json`
+
+4. **Screenshot failures**
+   - Ensure `./reports/` directory exists and is writable
+   - Check MCP server output for errors
+
+#### Debug Mode
+
+Enable verbose logging by setting environment variables:
+```bash
+export MCP_DEBUG=1
+export PLAYWRIGHT_DEBUG=1
+python sentinel.py webtest rubrics/example-h1.yaml --backend mcp
+```
+
+### Configuration Options
+
+The `mcp.config.json` supports various configuration options:
+
+- **Server management**: Auto-start, manual start, custom commands
+- **Tool mapping**: Logical name to actual tool name mapping
+- **Fallback strategies**: Multiple tool name aliases
+- **Environment variables**: Custom environment for MCP server
+- **Output directories**: Custom screenshot and log locations
+
+### Advanced Usage
+
+#### Custom Tool Mappings
+Add custom tool mappings in `mcp.config.json`:
+```json
+{
+  "tools": {
+    "custom_action": ["my_custom_tool", "alternative_name"]
+  }
+}
+```
+
+#### Multiple MCP Servers
+Configure multiple MCP servers for different purposes:
+```json
+{
+  "mcpServers": {
+    "playwright": { ... },
+    "custom": { ... }
+  }
+}
 ```
