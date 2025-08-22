@@ -1,0 +1,8 @@
+targets:
+  url: "https://example.com"
+  selectors:
+    h1: "h1"
+rules:
+  - { id: h1_text_matches, weight: 1, expect: "Example Domain" }
+gates:
+  min_pass_rate: 1.0

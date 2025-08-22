@@ -1,0 +1,16 @@
+targets:
+  url: "https://httpbin.org/html"
+  selectors:
+    h1: "h1"
+    title: "title"
+    body_text: "body"
+    paragraph: "p"
+    link: "a"
+rules:
+  - { id: h1_text_matches, weight: 0.3, expect: "Herman Melville - Moby-Dick" }
+  - { id: title_matches, weight: 0.2, expect: "Herman Melville - Moby-Dick" }
+  - { id: body_contains_text, weight: 0.2, expect: "Call me Ishmael" }
+  - { id: paragraph_exists, weight: 0.15, expect: "true" }
+  - { id: link_exists, weight: 0.15, expect: "true" }
+gates:
+  min_pass_rate: 0.8
